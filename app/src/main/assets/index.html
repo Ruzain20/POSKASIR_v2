@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kasir POS</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #0f172a;
+      --accent: #0284c7;
+      --success: #15803d;
+      --warn: #b45309;
+      --danger: #b91c1c;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { margin: 0; font-size: 18px; }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 14px;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 15px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select {
+      padding: 9px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+      flex: 1;
+      min-width: 110px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-light { background: #e2e8f0; color: var(--text); }
+    .products {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .prod-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .prod-name { font-weight: 600; font-size: 14px; }
+    .prod-price { color: var(--accent); font-weight: 700; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+    .right { text-align: right; }
+    .total-box {
+      display: flex;
+      justify-content: space-between;
+      font-size: 17px;
+      font-weight: 700;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 2px solid var(--border);
+    }
+    .status-note {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    #receiptArea {
+      display: none;
+      max-width: 300px;
+      margin: 0 auto;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    @media print {
+      body * { visibility: hidden; }
+      #receiptArea, #receiptArea * { visibility: visible; display: block; }
+      #receiptArea { position: absolute; left: 0; top: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Kasir POS</h1>
+    <button class="btn-light" onclick="resetDemo()">Reset Data</button>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <h2>Backup &amp; Restore Data (Pindah Perangkat)</h2>
+      <div class="row">
+        <button class="btn-primary" onclick="exportBackup()">Ekspor Backup (.json)</button>
+        <button class="btn-warn" onclick="triggerImport()">Impor Backup (.json)</button>
+        <input id="importFileInput" type="file" accept=".json,application/json" style="display:none" onchange="handleImportFile(event)" />
+      </div>
+      <div id="backupStatus" class="status-note">
+        Simpan file .json ke Google Drive / WhatsApp lalu impor di HP baru untuk memindahkan produk dan riwayat transaksi.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tambah Produk</h2>
+      <div class="row">
+        <input id="pName" type="text" placeholder="Nama produk" />
+        <input id="pPrice" type="number" placeholder="Harga (Rp)" />
+        <button class="btn-primary" onclick="addProduct()">Simpan</button>
+      </div>
+      <div id="productList" class="products"></div>
+    </div>
+
+    <div class="card">
+      <h2>Keranjang Transaksi</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th class="right">Qty</th>
+            <th class="right">Subtotal</th>
+            <th class="right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="cartBody"></tbody>
+      </table>
+      <div class="total-box">
+        <span>Total</span>
+        <span id="cartTotal">Rp 0</span>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <button class="btn-success" style="flex:1" onclick="checkoutAndPrint()">Bayar &amp; Cetak Nota</button>
+        <button class="btn-light" onclick="clearCart()">Kosongkan</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Riwayat Transaksi</h2>
+      <div id="historyList"></div>
+    </div>
+  </div>
+
+  <div id="receiptArea"></div>
+
+  <script>
+    const KEY_PROD = "kasir_pos_products_v1";
+    const KEY_TRX = "kasir_pos_trx_v1";
+
+    let products = JSON.parse(localStorage.getItem(KEY_PROD) || "null") || [
+      { id: 1, name: "Kopi Susu", price: 15000 },
+      { id: 2, name: "Roti Bakar", price: 12000 },
+      { id: 3, name: "Air Mineral", price: 5000 }
+    ];
+    let transactions = JSON.parse(localStorage.getItem(KEY_TRX) || "[]");
+    let cart = [];
+
+    function rupiah(num) {
+      return "Rp " + Number(num || 0).toLocaleString("id-ID");
+    }
+
+    function saveAll() {
+      localStorage.setItem(KEY_PROD, JSON.stringify(products));
+      localStorage.setItem(KEY_TRX, JSON.stringify(transactions));
+    }
+
+    function setBackupStatus(msg, isError = false) {
+      const el = document.getElementById("backupStatus");
+      el.textContent = msg;
+      el.style.color = isError ? "#b91c1c" : "#15803d";
+    }
+
+    function exportBackup() {
+      const payload = {
+        app: "KasirPOS",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        products,
+        transactions
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `kasir-pos-backup-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupStatus(`Backup berhasil diekspor (${products.length} produk, ${transactions.length} transaksi).`);
+    }
+
+    function triggerImport() {
+      const input = document.getElementById("importFileInput");
+      input.value = "";
+      input.click();
+    }
+
+    function handleImportFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed || !Array.isArray(parsed.products) || !Array.isArray(parsed.transactions)) {
+            setBackupStatus("Format file backup tidak valid. Pastikan memilih file JSON Kasir POS.", true);
+            return;
+          }
+
+          const cleanProducts = parsed.products
+            .filter(p => p && typeof p.name === "string" && p.name.trim() !== "")
+            .map((p, idx) => ({
+              id: Number(p.id) || (Date.now() + idx),
+              name: p.name.trim(),
+              price: Math.max(0, Number(p.price) || 0)
+            }));
+
+          const cleanTransactions = parsed.transactions
+            .filter(t => t && Array.isArray(t.items))
+            .map((t, idx) => ({
+              id: String(t.id || `TRX-${Date.now()}-${idx}`),
+              time: String(t.time || new Date().toLocaleString("id-ID")),
+              items: t.items.map(i => ({
+                id: Number(i.id) || 0,
+                name: String(i.name || "Item"),
+                price: Math.max(0, Number(i.price) || 0),
+                qty: Math.max(1, Number(i.qty) || 1)
+              })),
+              total: Math.max(0, Number(t.total) || 0)
+            }));
+
+          products = cleanProducts;
+          transactions = cleanTransactions;
+          cart = [];
+          saveAll();
+          renderProducts();
+          renderCart();
+          renderHistory();
+          setBackupStatus(`Impor berhasil: ${products.length} produk dan ${transactions.length} transaksi dipulihkan.`);
+        } catch (err) {
+          setBackupStatus("Gagal membaca file JSON. File mungkin rusak atau bukan JSON valid.", true);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function addProduct() {
+      const name = document.getElementById("pName").value.trim();
+      const price = parseInt(document.getElementById("pPrice").value, 10);
+      if (!name || isNaN(price) || price <= 0) return;
+      products.push({ id: Date.now(), name, price });
+      saveAll();
+      document.getElementById("pName").value = "";
+      document.getElementById("pPrice").value = "";
+      renderProducts();
+    }
+
+    function addToCart(id) {
+      const prod = products.find(p => p.id === id);
+      if (!prod) return;
+      const existing = cart.find(c => c.id === id);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        cart.push({ id: prod.id, name: prod.name, price: prod.price, qty: 1 });
+      }
+      renderCart();
+    }
+
+    function changeQty(id, delta) {
+      const item = cart.find(c => c.id === id);
+      if (!item) return;
+      item.qty += delta;
+      if (item.qty <= 0) {
+        cart = cart.filter(c => c.id !== id);
+      }
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      renderCart();
+    }
+
+    function checkoutAndPrint() {
+      if (cart.length === 0) return;
+      const total = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const trx = {
+        id: "TRX-" + Date.now().toString().slice(-6),
+        time: new Date().toLocaleString("id-ID"),
+        items: cart.map(c => ({ ...c })),
+        total
+      };
+      transactions.unshift(trx);
+      saveAll();
+
+      const receiptHtml = `
+        <div style="text-align:center;margin-bottom:8px;">
+          <strong>KASIR POS</strong><br/>
+          ${trx.id}<br/>
+          ${trx.time}
+        </div>
+        <hr/>
+        ${trx.items.map(i => `
+          <div>${i.name} (${i.qty} x ${rupiah(i.price)})<br/>
+          <span style="float:right;">${rupiah(i.qty * i.price)}</span></div><br/>
+        `).join("")}
+        <hr/>
+        <div><strong>TOTAL: ${rupiah(trx.total)}</strong></div>
+        <p style="text-align:center;margin-top:10px;">Terima kasih</p>
+      `;
+
+      const area = document.getElementById("receiptArea");
+      area.innerHTML = receiptHtml;
+      area.style.display = "block";
+      window.print();
+      setTimeout(() => { area.style.display = "none"; }, 800);
+
+      cart = [];
+      renderCart();
+      renderHistory();
+    }
+
+    function resetDemo() {
+      localStorage.removeItem(KEY_PROD);
+      localStorage.removeItem(KEY_TRX);
+      products = [
+        { id: 1, name: "Kopi Susu", price: 15000 },
+        { id: 2, name: "Roti Bakar", price: 12000 },
+        { id: 3, name: "Air Mineral", price: 5000 }
+      ];
+      transactions = [];
+      cart = [];
+      renderProducts();
+      renderCart();
+      renderHistory();
+      setBackupStatus("Data dikembalikan ke bawaan awal.");
+    }
+
+    function renderProducts() {
+      const el = document.getElementById("productList");
+      el.innerHTML = products.map(p => `
+        <div class="prod-item">
+          <div>
+            <div class="prod-name">${p.name}</div>
+            <div class="prod-price">${rupiah(p.price)}</div>
+          </div>
+          <button class="btn-primary" onclick="addToCart(${p.id})">+ Keranjang</button>
+        </div>
+      `).join("");
+    }
+
+    function renderCart() {
+      const tbody = document.getElementById("cartBody");
+      tbody.innerHTML = cart.map(item => `
+        <tr>
+          <td>${item.name}</td>
+          <td class="right">${item.qty}</td>
+          <td class="right">${rupiah(item.qty * item.price)}</td>
+          <td class="right">
+            <button class="btn-light" onclick="changeQty(${item.id}, -1)">-</button>
+            <button class="btn-light" onclick="changeQty(${item.id}, 1)">+</button>
+          </td>
+        </tr>
+      `).join("");
+      const total = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      document.getElementById("cartTotal").textContent = rupiah(total);
+    }
+
+    function renderHistory() {
+      const el = document.getElementById("historyList");
+      if (transactions.length === 0) {
+        el.innerHTML = "<p style='color:#64748b'>Belum ada transaksi.</p>";
+        return;
+      }
+      el.innerHTML = transactions.slice(0, 10).map(t => `
+        <div style="padding:8px 0;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;">
+          <div><strong>${t.id}</strong><br/><small style="color:#64748b">${t.time}</small></div>
+          <strong>${rupiah(t.total)}</strong>
+        </div>
+      `).join("");
+    }
+
+    renderProducts();
+    renderCart();
+    renderHistory();
+  </script>
+</body>
+</html>
